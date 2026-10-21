@@ -564,6 +564,35 @@ def build_pptx(
     return buf.getvalue()
 
 
+def add_summary_slide(prs: Presentation, title: str, text: str) -> None:
+    """Slide so de texto (titulo + paragrafo), com logo e rodape - usado
+    por `packs.py` como resumo de abertura de um pack."""
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_logo(slide)
+    _add_footer(slide)
+
+    top = Emu(int(_CONTENT_TOP + Inches(0.6)))
+    txbox = slide.shapes.add_textbox(_MARGIN, top, _SLIDE_WIDTH - 2 * _MARGIN, Emu(int(_CONTENT_BOTTOM - top)))
+    tf = txbox.text_frame
+    tf.word_wrap = True
+
+    title_run = tf.paragraphs[0].add_run()
+    title_run.text = title
+    title_run.font.name = _FONT_NAME
+    title_run.font.bold = True
+    title_run.font.size = Pt(28)
+    title_run.font.color.rgb = _HEADER_RGB
+
+    body_p = tf.add_paragraph()
+    body_p.space_before = Pt(18)
+    body_p.line_spacing = 1.3
+    body_run = body_p.add_run()
+    body_run.text = text
+    body_run.font.name = _FONT_NAME
+    body_run.font.size = Pt(20)
+    body_run.font.color.rgb = RGBColor(0x33, 0x33, 0x33)
+
+
 def add_price_unit_slide(prs: Presentation, fig: go.Figure, highlight_text: str) -> None:
     """Acrescenta a `prs` UM slide da aba "Price/Unit" (uma categoria):
     grafico (waterfall) a esquerda, texto de Highlights a direita - mesmo

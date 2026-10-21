@@ -29,6 +29,22 @@ Colunas da planilha (cabecalho na linha 1):
                     Volume per Buyer | Frequency Rate |
                     Average Price per Liter | Price/Unit |
                     Units Added 2024→2025 | Revenue Added 2024→2025
+    Only            (opcional, so Price/Unit) categorias a manter,
+                    separadas por virgula (ex.: "Male, Female" ou
+                    "North+Northeast") - vazio = todos os waterfalls
+
+Aba opcional "Summary" (colunas Pack Name | Title | Text): se o pack
+tiver uma linha la, o deck abre com um slide de resumo. No Text, cada
+`{linha:Categoria}` vira a variacao % ADDITIONS_YEAR0 -> ADDITIONS_YEAR1
+(ex.: "+6.8%") do indicador daquela linha da aba de passos, na
+categoria pedida (rotulo em ingles, como no grafico) - `linha` e o
+numero da linha na planilha (cabecalho = 1). `{linha:Total}` soma as
+categorias (so pra indicador aditivo). Texto final limitado a
+_SUMMARY_MAX_CHARS caracteres.
+
+    Pack Name   N+NE
+    Title       Summary - Revenue 2025 vs 2024
+    Text        Brazil {2:Total}, N+NE {2:North+Northeast} ...
 
 Reusa exatamente as mesmas funcoes que a tela usa pra montar cada
 bloco (`app._build_blocks`/`_build_price_unit_rows`/
@@ -45,6 +61,7 @@ Rodar:
 from __future__ import annotations
 
 import argparse
+import re
 import time
 
 import pandas as pd
@@ -67,12 +84,21 @@ from app import (
     _build_blocks,
     _build_price_unit_rows,
 )
-from export_pptx import add_additions_slide, add_chart_slides, add_price_unit_slide, new_presentation
+from export_pptx import (
+    add_additions_slide,
+    add_chart_slides,
+    add_price_unit_slide,
+    add_summary_slide,
+    new_presentation,
+)
 from insights import generate_insight
 from translations import translate
 
 _PACKS_PATH = "ppts/packs.xlsx"
 _PACKS_SHEET = "Planilha1"
+_SUMMARY_SHEET = "Summary"
+_SUMMARY_MAX_CHARS = 500
+_SUMMARY_PLACEHOLDER = re.compile(r"\{(\d+):([^}]+)\}")
 
 # rotulo em ingles (como vem da planilha packs.xlsx, escrita por quem
 # usa a tela) -> valor cru (PT, como o resto do app usa internamente)
@@ -160,6 +186,11 @@ def _resolve_row(row_number: int, row: "pd.Series") -> dict:
     body_splash = _lookup(_BODY_SPLASH_LOOKUP, row["Is Body Splash"], "Is Body Splash", where)
     kind, indicador = _resolve_indicador(row["Indicador"], where)
 
+    only_raw = _clean(row.get("Only"), default="")
+    only = {o.strip() for o in only_raw.split(",") if o.strip()}
+    if only and kind != "price_unit":
+        raise SystemExit(f"{where}: Only so vale pra Indicador {PRICE_UNIT_TAB_LABEL!r}, veio {row['Indicador']!r}.")
+
     top_n_raw = row["Top N"]
     top_n = int(top_n_raw) if not pd.isna(top_n_raw) else 6
 
@@ -177,6 +208,7 @@ def _resolve_row(row_number: int, row: "pd.Series") -> dict:
         top_n=top_n,
         body_splash=body_splash,
         fabricante_outros=True,
+        only=only,
     )
 
     is_regioes = s["regiao"] == REGIOES_TAB_KEY
@@ -246,6 +278,11 @@ def _add_step_slides(prs, step: dict) -> int:
             step["submarca"], step["variante"], step["subvariante"], step["top_n"], step["body_splash"],
             fabricante_outros=step["fabricante_outros"],
         )
+        if step["only"]:
+            faltando = step["only"] - {translate(row["cat"]) for row in rows}
+            if faltando:
+                raise SystemExit(f"{_step_label(step)}: Only {sorted(faltando)} não está entre as categorias do Price/Unit.")
+            rows = [row for row in rows if translate(row["cat"]) in step["only"]]
         for row in rows:
             add_price_unit_slide(prs, row["fig"], row["insight"])
 
@@ -264,6 +301,58 @@ def _add_step_slides(prs, step: dict) -> int:
     return len(prs.slides) - antes
 
 
+def _growth_text(step: dict, categoria: str, where: str) -> str:
+    """Variacao % ADDITIONS_YEAR0 -> ADDITIONS_YEAR1 de `categoria`
+    (rotulo em ingles) no bloco do passo `step`, formatada "+6.8%"."""
+    if step["kind"] != "indicador":
+        raise SystemExit(f"{where}: so da pra resumir linha de indicador normal (não Price/Unit/Adições).")
+    b = _build_blocks(
+        step["quebra"], step["regiao"], step["segmento"], step["fabricante"], step["marca"],
+        step["submarca"], step["variante"], step["subvariante"], step["top_n"], step["body_splash"],
+        fabricante_outros=step["fabricante_outros"],
+    )[step["indicador"]]
+    if categoria == "Total":
+        if not b["cfg"]["additive"]:
+            raise SystemExit(f"{where}: 'Total' so vale pra indicador aditivo.")
+        v0 = sum(b["values"][c][ADDITIONS_YEAR0] for c in b["categories"])
+        v1 = sum(b["values"][c][ADDITIONS_YEAR1] for c in b["categories"])
+    else:
+        por_rotulo = {translate(c): c for c in b["categories"]}
+        if categoria not in por_rotulo:
+            raise SystemExit(f"{where}: categoria {categoria!r} não está no gráfico (tem {sorted(por_rotulo)}).")
+        valores = b["values"][por_rotulo[categoria]]
+        v0, v1 = valores[ADDITIONS_YEAR0], valores[ADDITIONS_YEAR1]
+    if not v0:
+        raise SystemExit(f"{where}: {categoria!r} é zero em {ADDITIONS_YEAR0}, variação indefinida.")
+    return f"{(v1 / v0 - 1) * 100:+.1f}%"
+
+
+def _summary(pack_name: str, packs_path: str, steps_by_line: dict[int, dict]) -> tuple[str, str] | None:
+    """(titulo, texto) do slide de resumo do pack (aba Summary), com os
+    `{linha:Categoria}` ja trocados pela variacao - ou None se o pack
+    nao tem resumo (ou a planilha nem tem a aba)."""
+    sheets = pd.read_excel(packs_path, sheet_name=None)
+    if _SUMMARY_SHEET not in sheets:
+        return None
+    df = sheets[_SUMMARY_SHEET]
+    df = df[df["Pack Name"] == pack_name]
+    if df.empty:
+        return None
+    row = df.iloc[0]
+    where = f"aba {_SUMMARY_SHEET} de {packs_path}"
+
+    def troca(m: re.Match) -> str:
+        linha, categoria = int(m.group(1)), m.group(2).strip()
+        if linha not in steps_by_line:
+            raise SystemExit(f"{where}: linha {linha} não é um passo do pack {pack_name!r}.")
+        return _growth_text(steps_by_line[linha], categoria, f"{where}, {{{linha}:{categoria}}}")
+
+    text = _SUMMARY_PLACEHOLDER.sub(troca, _clean(row["Text"], default=""))
+    if len(text) > _SUMMARY_MAX_CHARS:
+        raise SystemExit(f"{where}: resumo com {len(text)} caracteres (máx. {_SUMMARY_MAX_CHARS}).")
+    return _clean(row.get("Title"), default="Summary"), text
+
+
 def build_pack(pack_name: str, packs_path: str = _PACKS_PATH) -> str:
     df = pd.read_excel(packs_path, sheet_name=_PACKS_SHEET)
     df = df[df["Pack Name"].notna()]
@@ -274,9 +363,14 @@ def build_pack(pack_name: str, packs_path: str = _PACKS_PATH) -> str:
 
     # numero da linha na planilha (cabecalho = linha 1, 1a linha de
     # dados = linha 2) - pro erro de validacao apontar onde corrigir
-    steps = [_resolve_row(idx + 2, row) for idx, row in pack_df.iterrows()]
+    steps_by_line = {idx + 2: _resolve_row(idx + 2, row) for idx, row in pack_df.iterrows()}
+    steps = list(steps_by_line.values())
 
     prs = new_presentation()
+    summary = _summary(pack_name, packs_path, steps_by_line)
+    if summary:
+        add_summary_slide(prs, *summary)
+        print(f"Resumo ({len(summary[1])} caracteres): {summary[1]}\n")
     manifesto: list[tuple[int, str, int]] = []
     for i, s in enumerate(steps, start=1):
         rotulo = _step_label(s)
