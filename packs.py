@@ -61,6 +61,7 @@ Rodar:
 from __future__ import annotations
 
 import argparse
+import difflib
 import re
 import time
 
@@ -156,6 +157,29 @@ def _lookup(mapping: dict, raw, field: str, where: str):
     raise SystemExit(f"{where}: {field} {raw!r} não reconhecido (esperado um de {sorted(mapping)})")
 
 
+# nomes aceitos em cada coluna de filtro - as mesmas listas que os
+# dropdowns da tela oferecem (ja com as extensoes de ExtendCategory);
+# um nome fora delas nao casa com nada na base e o bloco quebraria no
+# meio da geracao (ou sairia vazio) em vez de recusar a linha
+_NAME_OPTIONS = {
+    "Manufacturer": dash_app.FABRICANTE_FILTER_OPTIONS,
+    "Brand": ["Total"] + dash_app.ALL_MARCAS,
+    "SubBrand": ["Total"] + dash_app.ALL_SUBMARCAS,
+    "SKU": ["Total"] + dash_app.ALL_VARIANTES,
+    "Sub-Sku": ["Total"] + dash_app.ALL_SUBVARIANTES,
+}
+
+
+def _check_name(raw, field: str, where: str) -> str:
+    name = _clean(raw)
+    options = _NAME_OPTIONS[field]
+    if name in options:
+        return name
+    by_lower = {o.lower(): o for o in options}
+    parecidos = [by_lower[m] for m in difflib.get_close_matches(name.lower(), list(by_lower), n=4, cutoff=0.5)]
+    raise SystemExit(f"{where}: {field} {raw!r} não existe na base (parecidos: {parecidos or 'nenhum'})")
+
+
 def _resolve_indicador(raw, where: str):
     """(kind, indicador) - kind e 'indicador' (bloco normal, `indicador`
     e a chave em INDICATORS), 'price_unit' (`indicador` None) ou
@@ -200,11 +224,11 @@ def _resolve_row(row_number: int, row: "pd.Series") -> dict:
         regiao=regiao,
         quebra=quebra,
         segmento=segmento,
-        fabricante=_clean(row["Manufacturer"]),
-        marca=_clean(row["Brand"]),
-        submarca=_clean(row["SubBrand"]),
-        variante=_clean(row["SKU"]),
-        subvariante=_clean(row["Sub-Sku"]),
+        fabricante=_check_name(row["Manufacturer"], "Manufacturer", where),
+        marca=_check_name(row["Brand"], "Brand", where),
+        submarca=_check_name(row["SubBrand"], "SubBrand", where),
+        variante=_check_name(row["SKU"], "SKU", where),
+        subvariante=_check_name(row["Sub-Sku"], "Sub-Sku", where),
         top_n=top_n,
         body_splash=body_splash,
         fabricante_outros=True,
