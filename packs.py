@@ -227,6 +227,15 @@ def _resolve_row(row_number: int, row: "pd.Series") -> dict:
             )
         if s["quebra"] in EMBALAGEM_BREAKDOWNS and s["segmento"] != "Total":
             raise SystemExit(f"{where}: Breakdown By {breakdown_raw!r} (Packaging) so combina com Segment='Total'.")
+        # a tela trava Segmento em "Total" quando ele proprio e a quebra
+        # (ver app.update_segmento_and_bodysplash); sem esta trava o
+        # filtro seria ignorado em silencio e o bloco sairia com todos os
+        # segmentos mesmo pedindo um so
+        if s["quebra"] == "segmento" and s["segmento"] != "Total":
+            raise SystemExit(
+                f"{where}: Breakdown By 'Segment' so combina com Segment='Total' - "
+                f"a quebra ja mostra cada segmento; veio Segment={row['Segment']!r}."
+            )
 
     if s["body_splash"] != "Total" and s["quebra"] not in BODY_SPLASH_BREAKDOWNS:
         raise SystemExit(
