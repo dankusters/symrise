@@ -268,6 +268,14 @@ As opções são escolher um segmento como fio condutor, ou repetir o
 bloco por segmento. `sequencia.py` recusa o passo inválido explicando o
 motivo, em vez de gerar um número errado com cara de certo.
 
+O inverso também vale: **quebra por Segmento só combina com
+`Segment="Total"`** — a própria quebra já abre cada segmento, e a tela
+trava o filtro em "Total" nesse caso (`update_segmento_and_bodysplash`
+em `app.py`). Em `packs.py`, uma linha da planilha com `Breakdown By`
+= `Segment` e um Segment específico interrompe a geração com erro
+apontando a linha; sem essa trava o filtro era ignorado em silêncio e o
+bloco saía com todos os segmentos.
+
 ## Deploy / Produção
 
 Em produção em `https://gettally.com.br/symrise/dashboard/` (VPS
