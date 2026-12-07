@@ -271,10 +271,10 @@ motivo, em vez de gerar um número errado com cara de certo.
 O inverso também vale: **quebra por Segmento só combina com
 `Segment="Total"`** — a própria quebra já abre cada segmento, e a tela
 trava o filtro em "Total" nesse caso (`update_segmento_and_bodysplash`
-em `app.py`). Em `packs.py`, uma linha da planilha com `Breakdown By`
-= `Segment` e um Segment específico interrompe a geração com erro
-apontando a linha; sem essa trava o filtro era ignorado em silêncio e o
-bloco saía com todos os segmentos.
+em `app.py`). `sequencia.py` e `packs.py` recusam o passo/linha da
+planilha que pede quebra por Segmento com um segmento específico,
+apontando onde está o erro; sem essa trava o filtro era ignorado em
+silêncio e o bloco saía com todos os segmentos.
 
 ## Deploy / Produção
 

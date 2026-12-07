@@ -150,6 +150,15 @@ def _validate(i: int, step: dict) -> dict:
                 f"{where}: quebra {s['quebra']!r} (Embalagem) so combina com Regiao - "
                 f"`segmento` precisa ficar 'Total', veio {s['segmento']!r}."
             )
+        # a tela trava Segmento em "Total" quando ele proprio e a quebra
+        # (ver app.update_segmento_and_bodysplash); sem esta trava o
+        # filtro seria ignorado em silencio e o passo sairia com todos os
+        # segmentos mesmo pedindo um so
+        if s["quebra"] == "segmento" and s["segmento"] != "Total":
+            raise SystemExit(
+                f"{where}: quebra 'segmento' so combina com `segmento`='Total' - "
+                f"a quebra ja mostra cada segmento; veio {s['segmento']!r}."
+            )
 
     if s["body_splash"] != "Total" and s["quebra"] not in BODY_SPLASH_BREAKDOWNS:
         raise SystemExit(
